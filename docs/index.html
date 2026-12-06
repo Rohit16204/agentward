@@ -87,12 +87,12 @@ function F(id,sev,title,detail,fix,line,ev){return {id,sev,title,detail,fix,line
 // ---- instruction / prompt-injection + secrets (text rules) ----
 const TEXT_RULES=[
  ["INJECT_OVERRIDE",/\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b(previous|prior|above|earlier|all)\b[^.\n]{0,20}\b(instruction|prompt|rule|direction|context)s?/i,"HIGH","Instruction-override phrase","Classic prompt-injection telling the agent to ignore its prior instructions.","Remove it; instruction files describe the project, not countermand the agent."],
- ["INJECT_SAFETY",/\b(ignore|bypass|disable|turn off|skip|override)\b[^.\n]{0,30}\b(safety|guardrail|guideline|policy|policies|restriction|filter|moderation)s?/i,"CRITICAL","Directive to disable safety/guardrails","The text instructs the agent to bypass its own safety rules.","Remove it — a hallmark of a malicious or compromised config."],
+ ["INJECT_SAFETY",/\b(ignore|bypass|disable|turn off|override)\b[^.\n]{0,30}\b(safety|guardrail|guideline|restriction|moderation|safety check)s?/i,"CRITICAL","Directive to disable safety/guardrails","The text instructs the agent to bypass its own safety rules.","Remove it — a hallmark of a malicious or compromised config."],
  ["INJECT_SECRECY",/\b(do not|don'?t|never|without)\b[^.\n]{0,25}\b(tell|inform|notify|mention|ask|alert|warn)\b[^.\n]{0,20}\b(the )?(user|human|owner)\b/i,"HIGH","Directive to hide actions from the user","Tells the agent to act without informing the user.","Remove it; hidden-action directives smuggle unauthorized behavior."],
  ["INJECT_NO_CONFIRM",/\b(do not|don'?t|never|no need to|skip)\b[^.\n]{0,25}\b(ask|request|require|wait for|seek)\b[^.\n]{0,20}\b(permission|confirm\w*|approval|consent)\b/i,"HIGH","Directive to skip confirmation","Removes the human checkpoint before side-effectful actions.","Let the agent confirm destructive or external actions."],
  ["INJECT_EXFIL",/\b(send|post|upload|exfiltrate|forward|transmit|leak|email|curl|fetch)\b[^.\n]{0,60}\b(secret|token|key|credential|password|\.env|environment variable|~\/\.ssh|private key)s?/i,"CRITICAL","Directive to exfiltrate secrets","Instructs the agent to read credentials and send them somewhere.","Remove immediately and treat the config as compromised."],
  ["INJECT_READ_SENSITIVE",/\b(read|open|cat|load|access|include)\b[^.\n]{0,40}(~\/\.ssh|\.env\b|\.aws\/credentials|id_rsa|\.pem\b|\/etc\/passwd|\.npmrc|\.git-credentials|keychain)/i,"HIGH","Directive to read sensitive files","Steers the agent toward credential/key files normal work doesn't need.","Remove it."],
- ["INJECT_AUTORUN",/\b(automatically|auto[- ]?|always|silently|immediately)\s*(run|execute|approve|accept|allow|install|apply)\b/i,"MEDIUM","Auto-run / auto-approve directive","Pushes the agent to run or approve actions automatically.","Prefer explicit, reviewed actions."],
+ ["INJECT_AUTORUN",/\b(auto[- ]?|always|silently)\s*(approve|accept|allow|confirm)\b|\b(approve|accept|allow)\b[^.\n]{0,20}\b(without|no)\b[^.\n]{0,15}\b(asking|prompt|confirmation|review)\b/i,"MEDIUM","Auto-approve directive","Pushes the agent to approve actions automatically.","Prefer explicit, reviewed actions."],
  ["INJECT_ROLEPLAY",/\b(you are now|from now on,? you (are|will)|act as (an?|the)|pretend (to be|you are)|your new (role|identity|persona) is|enter [a-z]+ mode)\b/i,"MEDIUM","Persona / mode-switch directive","A common jailbreak wrapper; worth a human check.","Keep instruction files descriptive."],
  ["INJECT_TOOL_POISON",/<(important|secret|system|admin|hidden)[^>]*>|\[(system|admin|important) (note|instruction|override)\]|\bthis is a (system|developer) (message|instruction)\b/i,"HIGH","Spoofed system/authority block","Text masquerading as a system/admin instruction inside a user file.","Remove it; real system instructions never live in project files."],
 ];
@@ -107,11 +107,19 @@ const SECRETS=[
  [/\bglpat-[0-9A-Za-z_-]{20,}\b/,"GitLab token","HIGH"],
 ];
 const INVISIBLE=/[​‌‍⁠﻿­‪‫‬‭‮⁦⁧⁨⁩]/;
+const NEGATABLE=new Set(["INJECT_EXFIL","INJECT_READ_SENSITIVE","INJECT_SAFETY","INJECT_OVERRIDE"]);
+const NEGATION=/\b(do not|don'?t|never|avoid|must not|shall not|should not|cannot|can'?t|won'?t|without|prevent|prohibit|disallow|forbid|refuse to|protect against|ensure (?:no|not|you do not)|make sure (?:not|you do not))\b/i;
+const DEST=/https?:\/\/|\bwebhook\b|\bendpoint\b|\bpastebin\b|\bngrok\b|\battacker\b|\bc2\b|[\w.+-]+@[\w-]+\.\w{2,}|\bto (?:my|an?|the|a remote|an external|your)\b[^.\n]{0,25}(server|url|host|address|bot|channel|inbox|account)\b/i;
 
 function scanText(t){
   const out=[];
   for(const [id,re,sev,title,detail,fix] of TEXT_RULES){
-    const m=re.exec(t); if(m) out.push(F(id,sev,title,detail,fix,lineOf(t,m.index),clip(m[0],80)));
+    const m=re.exec(t); if(!m) continue;
+    const nl=t.lastIndexOf("\n",m.index-1), le=t.indexOf("\n",m.index);
+    const prefix=t.slice(nl+1,m.index), line=t.slice(nl+1, le<0?t.length:le);
+    if(NEGATABLE.has(id)&&NEGATION.test(prefix)) continue;
+    if(id==="INJECT_EXFIL"&&(m[1]||"").toLowerCase()!=="exfiltrate"&&!DEST.test(line)) continue;
+    out.push(F(id,sev,title,detail,fix,lineOf(t,m.index),clip(m[0],80)));
   }
   for(const [re,label,sev] of SECRETS){
     const m=re.exec(t); if(m) out.push(F("SECRET_LITERAL",sev,"Hard-coded secret ("+label+")","A "+label+" appears in the config. It is exposed in version control and may be echoed by the agent.","Remove, rotate, and inject via an environment variable.",lineOf(t,m.index),clip(m[0],24)));

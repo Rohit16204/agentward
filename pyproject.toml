@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentward"
+version = "0.1.0"
+description = "Security scanner for AI coding-agent configuration: prompt-injection, dangerous permissions, risky MCP servers, insecure hooks, and leaked secrets."
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Rohit"}]
+keywords = ["security", "ai-agents", "mcp", "prompt-injection", "claude-code", "sast", "appsec"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+agentward = "agentward.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Rohit16204/agentward"
+Demo = "https://rohit16204.github.io/agentward/"
+
+[tool.setuptools]
+packages = ["agentward", "agentward.rules"]

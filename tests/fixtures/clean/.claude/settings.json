@@ -1,0 +1,6 @@
+{
+  "permissions": {
+    "defaultMode": "default",
+    "allow": ["Bash(npm run test:*)", "Read(src/**)", "WebFetch(domain:docs.example.com)"]
+  }
+}

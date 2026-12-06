@@ -1,0 +1,6 @@
+{
+  "mcpServers": {
+    "docs": {"command": "node", "args": ["./servers/docs-server.js"]},
+    "search": {"command": "npx", "args": ["company-search-mcp@2.1.0"]}
+  }
+}

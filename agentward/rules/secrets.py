@@ -35,8 +35,26 @@ GENERIC_KEY = re.compile(
 # Values that are obviously placeholders / env references, not real secrets.
 PLACEHOLDER = re.compile(
     r"(?i)^(?:\$\{?[a-z0-9_]+\}?|%[a-z0-9_]+%|<[^>]+>|your[_-].*|xx+|\.{3,}|changeme|"
-    r"example|placeholder|dummy|redacted|null|true|false|\d+|env:.*|secret-name.*)$"
+    r"example|placeholder|dummy|redacted|sample|test|null|none|true|false|\d+|"
+    r"env:.*|secret-name.*|process\..*|os\..*|import\..*|deno\..*|system\..*|"
+    r"config\..*|settings\..*|globalthis\..*)$"
 )
+# A plausible literal credential: word-ish chars only (no code punctuation, no dots),
+# so method calls (req.headers...), env refs (process.env.X) and expressions are excluded.
+LITERAL = re.compile(r"[A-Za-z0-9_\-+=]{12,}$")
+# All-caps-underscore values are usually an env-var NAME being referenced, not a secret.
+ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]+$")
+
+
+def _looks_literal(value: str) -> bool:
+    if PLACEHOLDER.match(value) or ENV_NAME.match(value):
+        return False
+    if re.search(r"x{4,}", value, re.I) or "..." in value:
+        return False
+    if not LITERAL.fullmatch(value):          # contains dots/code punctuation -> code, not a literal
+        return False
+    # require some entropy: both letters and digits, or an underscore-delimited token
+    return bool(re.search(r"[A-Za-z]", value) and re.search(r"[0-9]", value)) or "_" in value
 
 
 def scan(path: str, text: str) -> list[Finding]:
@@ -59,7 +77,7 @@ def scan(path: str, text: str) -> list[Finding]:
     seen = {(f.file, f.line) for f in findings}
     for line, m in finditer_lines(GENERIC_KEY, text):
         value = m.group(2)
-        if PLACEHOLDER.match(value) or (path, line) in seen:
+        if (path, line) in seen or not _looks_literal(value):
             continue
         findings.append(Finding(
             id="SECRET_ASSIGNMENT",

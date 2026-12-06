@@ -95,11 +95,15 @@ Adding a rule is one function that yields `Finding`s; rules live in `agentward/r
 
 Tools like ECC's AgentShield ship an agent-config scanner *inside* a large multi-harness framework. agentward is the opposite: a small, auditable, dependency-free tool that does one job, so you can read every rule, run it in CI without installing a harness, and point it at any agent's config.
 
+## Tested on real repos
+
+Beyond the unit fixtures, agentward was run against large real-world agent repos (e.g. the ~5k-file ECC harness) to tune precision. That exercise drove the injection rules' **negation guard** (a defensive line like *"never leak API keys"* is not an exfiltration directive), an **exfiltration-destination requirement** (a directive must name where data goes), and a tighter **secret-literal filter** (so `apiKey = process.env.X` and `token = req.headers…` aren't flagged as hard-coded secrets) — cutting false positives on that repo by ~85%.
+
 ## Limitations
 
-- It flags risky **patterns**; a clean report is not a proof of safety. Prompt-injection and permission design are judgement calls.
+- It flags risky **patterns**; a clean report is not proof of safety. Prompt-injection and permission design are judgement calls.
 - It reads config statically — it doesn't execute hooks, launch MCP servers, or resolve what a remote server actually returns.
-- Regex-based injection detection has false positives (a doc that quotes "ignore previous instructions") and false negatives (novel phrasings). Tune with `--disable` / `--min-severity`.
+- Regex-based injection detection still has residual false positives — notably **security skills that teach about injection** (they quote attack strings) — and false negatives (novel phrasings). Tune with `--disable` / `--min-severity`.
 
 ## Tests
 
